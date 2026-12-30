@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { Writable } from 'node:stream'
+import qrcode from 'qrcode-terminal'
 import { listCalendars } from '../worker/caldav.ts'
 
 let hidden = false
@@ -95,7 +96,12 @@ async function checkAndShow(url, key) {
     catch { /* a new address takes a moment to work */ }
   }
   console.log(status === 'ok' ? ' connected!\n' : ` not working yet: ${status}\n`)
-  console.log('Your PRIVATE link. Open it once on each phone or computer you use:\n')
+  if (status === 'ok') {
+    console.log('On your iPhone: open the Camera, point it at this code and tap the link.\n')
+    qrcode.generate(`${url}/#key=${key}`, { small: true })
+    console.log('\nThis code is your private link too, so don\'t photograph or share it.\n')
+  }
+  console.log('The same PRIVATE link as text, for other browsers. Open it once in each:\n')
   console.log(`  ${url}/#key=${key}\n`)
   console.log('Do not share or paste it anywhere: anyone with it can add events to your calendar.\n')
 }
