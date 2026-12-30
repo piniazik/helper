@@ -12,13 +12,17 @@ import { openInCalendar } from './lib/ics'
 import { parseNotes, type Note } from './lib/notes'
 
 const LANG_KEY = 'helper-language'
-const lang = shallowRef(localStorage.getItem(LANG_KEY) ?? (navigator.language.startsWith('ru') ? 'ru-RU' : 'en-US'))
+const lang = shallowRef(localStorage.getItem(LANG_KEY) ?? 'ru-RU')
 watch(lang, value => localStorage.setItem(LANG_KEY, value))
 
 const screen = shallowRef<'home' | 'typing' | 'review'>('home')
 const notes = ref<Note[]>([])
+const dictated = shallowRef(false)
 const { supported, listening, transcript, error, start, stop } = useDictation(review)
 
+const prompts = computed(() => lang.value === 'ru-RU'
+  ? { idle: 'Нажмите и скажите: «Врач в пятницу в 3»', live: 'Слушаю по-русски. Скажите, что и когда.' }
+  : { idle: 'Tap and say "Dentist on Friday at 3"', live: 'Listening in English. Say what and when.' })
 const message = computed(() => error.value || (supported ? '' : 'This browser can\'t take dictation. Open the page in Safari, or type your note.'))
 
 function review(text: string) {
@@ -28,9 +32,19 @@ function review(text: string) {
 }
 function toggle() {
   if (listening.value) stop()
-  else start(lang.value)
+  else {
+    dictated.value = true
+    start(lang.value)
+  }
+}
+/** Speech engines hear one language at a time, so a wrong pick needs a second take. */
+function retryInOtherLanguage() {
+  lang.value = lang.value === 'ru-RU' ? 'en-US' : 'ru-RU'
+  screen.value = 'home'
+  start(lang.value)
 }
 function openTyping() {
+  dictated.value = false
   error.value = ''
   screen.value = 'typing'
 }
@@ -55,13 +69,16 @@ function openTyping() {
       </section>
 
       <p class="status" :class="{ live: listening }" role="status">
-        {{ listening ? transcript || 'Listening. Say what and when.' : message || 'Tap and say "Dentist on Friday at 3"' }}
+        {{ listening ? transcript || prompts.live : message || prompts.idle }}
       </p>
       <BarButton class="bar" :class="{ away: listening }" :inert="listening" @click="openTyping">Type it instead</BarButton>
     </template>
 
     <NoteTyping v-else-if="screen === 'typing'" :error="error" @submit="review" @cancel="screen = 'home'" />
-    <NoteReview v-else v-model="notes" @add="openInCalendar(notes)" @restart="screen = 'home'" />
+    <NoteReview
+      v-else v-model="notes"
+      :retry-label="dictated ? (lang === 'ru-RU' ? 'Wrong language? Say it in English' : 'Не тот язык? Сказать по-русски') : ''"
+      @retry="retryInOtherLanguage" @add="openInCalendar(notes)" @restart="screen = 'home'" />
   </main>
 </template>
 
