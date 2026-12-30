@@ -1,0 +1,83 @@
+<script setup lang="ts">
+import { computed, ref, shallowRef, watch } from 'vue'
+import BarButton from './components/BarButton.vue'
+import LanguageSwitch from './components/LanguageSwitch.vue'
+import MascotScene from './components/MascotScene.vue'
+import NoteReview from './components/NoteReview.vue'
+import NoteTyping from './components/NoteTyping.vue'
+import VoiceButton from './components/VoiceButton.vue'
+import VoiceWave from './components/VoiceWave.vue'
+import { useDictation } from './composables/useDictation'
+import { openInCalendar } from './lib/ics'
+import { parseNotes, type Note } from './lib/notes'
+
+const LANG_KEY = 'helper-language'
+const lang = shallowRef(localStorage.getItem(LANG_KEY) ?? (navigator.language.startsWith('ru') ? 'ru-RU' : 'en-US'))
+watch(lang, value => localStorage.setItem(LANG_KEY, value))
+
+const screen = shallowRef<'home' | 'typing' | 'review'>('home')
+const notes = ref<Note[]>([])
+const { supported, listening, transcript, error, start, stop } = useDictation(review)
+
+const message = computed(() => error.value || (supported ? '' : 'This browser can\'t take dictation. Open the page in Safari, or type your note.'))
+
+function review(text: string) {
+  notes.value = parseNotes(text)
+  if (notes.value.length) screen.value = 'review'
+  else error.value = 'No note found in that. Try "Dentist on Friday at 3".'
+}
+function toggle() {
+  if (listening.value) stop()
+  else start(lang.value)
+}
+function openTyping() {
+  error.value = ''
+  screen.value = 'typing'
+}
+</script>
+
+<template>
+  <main class="page">
+    <template v-if="screen === 'home'">
+      <header class="top" :inert="listening">
+        <h1 class="headline">
+          Say it once,
+          <span class="line">find it <span class="pill" aria-hidden="true"><i v-for="n in 13" :key="n" class="tick" /><b class="dot" /></span></span>
+          in your calendar
+        </h1>
+        <LanguageSwitch v-model="lang" />
+      </header>
+
+      <section class="stage">
+        <VoiceWave :active="listening" :pulse="transcript" />
+        <MascotScene class="mascot" :listening="listening" />
+        <VoiceButton class="mic" :listening="listening" :disabled="!supported" @press="toggle" />
+      </section>
+
+      <p class="status" :class="{ live: listening }" role="status">
+        {{ listening ? transcript || 'Listening. Say what and when.' : message || 'Tap and say "Dentist on Friday at 3"' }}
+      </p>
+      <BarButton class="bar" :class="{ away: listening }" :inert="listening" @click="openTyping">Type it instead</BarButton>
+    </template>
+
+    <NoteTyping v-else-if="screen === 'typing'" :error="error" @submit="review" @cancel="screen = 'home'" />
+    <NoteReview v-else v-model="notes" @add="openInCalendar(notes)" @restart="screen = 'home'" />
+  </main>
+</template>
+
+<style scoped>
+.page { position: relative; display: flex; flex-direction: column; min-height: 100dvh; max-width: 30rem; margin: 0 auto; padding: max(2rem, env(safe-area-inset-top)) 1.25rem max(1.25rem, env(safe-area-inset-bottom)); }
+.top { display: grid; gap: 1.1rem; justify-items: start; }
+.headline { margin: 0; font-size: clamp(2rem, 10vw, 2.75rem); font-weight: 450; line-height: 1.15; letter-spacing: -.035em; }
+.line { display: flex; align-items: center; gap: .3em; }
+.pill { display: inline-flex; align-items: center; gap: .09em; height: .92em; padding: .08em .08em .08em .4em; border-radius: 1em; background: var(--ink); }
+.tick { width: .045em; height: .46em; border-radius: 1em; background: #6b6561; }
+.dot { width: .76em; height: .76em; margin-left: .2em; border-radius: 50%; background: var(--mic); }
+.stage { position: relative; flex: 1; display: grid; place-items: center; min-height: 27rem; }
+.mascot { position: absolute; left: 50%; top: 50%; width: 19rem; translate: -50% -92%; }
+.mic { position: relative; z-index: 3; }
+.status { position: relative; z-index: 3; min-height: 3.2em; margin: 0 0 1rem; text-align: center; text-wrap: balance; font-size: 1.05rem; line-height: 1.45; transition: color .3s .15s; overflow-wrap: anywhere; }
+.live { color: var(--yellow); }
+.bar { transition: translate .45s var(--glide); }
+.away { translate: 0 200%; }
+</style>

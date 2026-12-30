@@ -1,0 +1,18 @@
+/* Colours sampled from the design reference. */
+:root {
+  --yellow: #FDE249;
+  --ink: #131111;
+  --mic: #FE4E00;
+  --coral: #FE6F42;
+  --paper: #F7F5F4;
+  --spring: cubic-bezier(.3, 1.5, .5, 1);
+  --glide: cubic-bezier(.7, 0, .2, 1);
+}
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; background: var(--yellow); color: var(--ink); font-family: 'Onest Variable', system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+button, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; border: 0; -webkit-tap-highlight-color: transparent; }
+:focus-visible { outline: 3px solid var(--mic); outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition-duration: .01ms !important; }
+}
