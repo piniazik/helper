@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
 import BarButton from './components/BarButton.vue'
+import ConnectCalendar from './components/ConnectCalendar.vue'
 import LanguageSwitch from './components/LanguageSwitch.vue'
 import MascotScene from './components/MascotScene.vue'
 import NoteReview from './components/NoteReview.vue'
@@ -10,14 +11,13 @@ import VoiceWave from './components/VoiceWave.vue'
 import { useCalendarSync } from './composables/useCalendarSync'
 import { useDictation } from './composables/useDictation'
 import { isIos } from './lib/device'
-import { openInCalendar } from './lib/download'
 import { parseNotes, type Note } from './lib/notes'
 
 const LANG_KEY = 'helper-language'
 const lang = shallowRef(localStorage.getItem(LANG_KEY) ?? 'ru-RU')
 watch(lang, value => localStorage.setItem(LANG_KEY, value))
 
-const screen = shallowRef<'home' | 'typing' | 'review'>('home')
+const screen = shallowRef<'home' | 'typing' | 'review' | 'connect'>('home')
 const notes = ref<Note[]>([])
 const dictated = shallowRef(false)
 const { supported, listening, ready, transcript, error, start, stop } = useDictation(review, () => {
@@ -29,14 +29,34 @@ const prompts = computed(() => lang.value === 'ru-RU'
   ? { idle: 'Нажмите и скажите: «Врач в пятницу в 3»', live: 'Слушаю по-русски. Скажите, что и когда.', wait: 'Секунду, включаю микрофон…' }
   : { idle: 'Tap and say "Dentist on Friday at 3"', live: 'Listening in English. Say what and when.', wait: 'One second, starting the microphone…' })
 
-const { connected, states, error: syncError, waiting, saveAll, remove, markChanged } = useCalendarSync()
+const { connected, connecting, connect, states, error: syncError, waiting, saveAll, remove, markChanged } = useCalendarSync()
+
+const saveClear = () => { if (connected.value) void saveAll(notes.value.filter(n => n.title && !n.hint && states.value[n.id] !== 'saved')) }
+function openConnect() {
+  syncError.value = ''
+  screen.value = 'connect'
+}
+function closeConnect() {
+  syncError.value = ''
+  screen.value = notes.value.length ? 'review' : 'home'
+}
+async function submitLink(link: string) {
+  if (!await connect(link)) return
+  closeConnect()
+}
+// Also covers the private link being opened in a tab that already shows a note.
+watch(connected, (now) => { if (now) saveClear() })
+function goHome() {
+  notes.value = []
+  screen.value = 'home'
+}
 
 function review(text: string) {
   notes.value = parseNotes(text)
   if (notes.value.length) {
     screen.value = 'review'
     // Clear notes go straight to the calendar. Ones with a doubt wait for a tap.
-    if (connected) void saveAll(notes.value.filter(n => n.title && !n.hint))
+    saveClear()
   }
   else error.value = 'No note found in that. Try "Dentist on Friday at 3".'
 }
@@ -56,12 +76,12 @@ async function retryInOtherLanguage() {
   // Start listening first: iOS only allows it straight from the tap.
   const wrong = notes.value.map(n => n.id)
   lang.value = lang.value === 'ru-RU' ? 'en-US' : 'ru-RU'
-  screen.value = 'home'
+  goHome()
   void start(lang.value)
-  if (connected) await Promise.all(wrong.map(remove))
+  if (connected.value) await Promise.all(wrong.map(remove))
 }
 async function removeNote(id: string) {
-  if (connected && !await remove(id)) return
+  if (connected.value && !await remove(id)) return
   notes.value = notes.value.filter(n => n.id !== id)
   if (!notes.value.length) screen.value = 'home'
 }
@@ -70,8 +90,8 @@ function changeNote(note: Note) {
   markChanged(note.id)
 }
 function add() {
-  if (connected) void saveAll(notes.value.filter(n => states.value[n.id] !== 'saved'))
-  else openInCalendar(notes.value)
+  if (connected.value) void saveAll(notes.value.filter(n => states.value[n.id] !== 'saved'))
+  else openConnect()
 }
 function showTyping() {
   dictated.value = false
@@ -93,6 +113,8 @@ function openTyping() {
           in your calendar
         </h1>
         <LanguageSwitch v-model="lang" />
+        <p v-if="connected" class="link on">Calendar connected</p>
+        <button v-else class="link" type="button" @click="openConnect">Calendar not connected. <u>Connect</u></button>
       </header>
 
       <section class="stage">
@@ -108,17 +130,18 @@ function openTyping() {
       <BarButton class="bar" :class="{ away: listening }" :inert="listening" @click="openTyping">Type it instead</BarButton>
     </template>
 
+    <ConnectCalendar v-else-if="screen === 'connect'" :error="syncError" :busy="connecting" @connect="submitLink" @cancel="closeConnect" />
     <NoteTyping v-else-if="screen === 'typing'" :error="error" @submit="review" @cancel="error = ''; screen = 'home'" />
     <NoteReview
       v-else :notes="notes" :connected="connected" :states="states" :error="syncError"
       :retry-label="dictated ? (lang === 'ru-RU' ? 'Wrong language? Say it in English' : 'Не тот язык? Сказать по-русски') : ''"
-      @retry="retryInOtherLanguage" @change="changeNote" @remove="removeNote" @add="add" @restart="screen = 'home'" />
+      @retry="retryInOtherLanguage" @change="changeNote" @remove="removeNote" @add="add" @restart="goHome" />
   </main>
 </template>
 
 <style scoped>
 .page { position: relative; display: flex; flex-direction: column; min-height: 100dvh; max-width: 30rem; margin: 0 auto; padding: max(2rem, env(safe-area-inset-top)) 1.25rem max(1.25rem, env(safe-area-inset-bottom)); }
-.top { display: grid; gap: 1.1rem; justify-items: start; }
+.top { display: grid; gap: .8rem; justify-items: start; }
 .headline { margin: 0; font-size: clamp(2rem, 10vw, 2.75rem); font-weight: 450; line-height: 1.15; letter-spacing: -.035em; }
 .line { display: flex; align-items: center; gap: .3em; }
 .pill { display: inline-flex; align-items: center; gap: .09em; height: .92em; padding: .08em .08em .08em .4em; border-radius: 1em; background: var(--ink); }
@@ -128,6 +151,9 @@ function openTyping() {
 .mascot { position: absolute; left: 50%; top: 50%; width: 19rem; translate: -50% -92%; }
 .mic { position: relative; z-index: 3; }
 .status { position: relative; z-index: 3; min-height: 3.2em; margin: 0 0 1rem; text-align: center; text-wrap: balance; font-size: 1.05rem; line-height: 1.45; transition: color .3s .15s; overflow-wrap: anywhere; }
+.link { display: flex; align-items: center; gap: .5rem; margin: 0; padding: 0; min-height: 1.6rem; background: none; font-size: .95rem; text-align: left; white-space: pre-wrap; }
+.link::before { content: ''; flex: none; width: .65rem; height: .65rem; border: 2px solid var(--ink); border-radius: 50%; }
+.on::before { background: var(--ink); }
 .waiting { margin: 0 0 1rem; text-align: center; font-size: .92rem; }
 .live { color: var(--yellow); }
 .bar { transition: translate .45s var(--glide); }

@@ -2,7 +2,7 @@
 
 Dictate a note and it lands in the iPhone calendar. Dates are found by plain rules, no AI model.
 
-- On GitHub Pages it hands iOS a calendar file to confirm
+- The GitHub Pages copy has no calendar service, so it only points to the private link
 - On Cloudflare (`connect.cmd`, one-time setup) it writes straight to iCloud. Open the private link it prints once per device
 
 - `npm install`, then `npm run dev` to run it locally

@@ -24,7 +24,7 @@ function fold(line: string) {
 
 const utc = (d: DateTime) => d.toUTC().toFormat('yyyyMMdd\'T\'HHmmss\'Z\'')
 
-export function buildIcs(notes: EventNote[], now = DateTime.now(), forImport = true): string {
+export function buildIcs(notes: EventNote[], now = DateTime.now()): string {
   const events = notes.flatMap((note) => {
     const start = DateTime.fromISO(note.time ? `${note.date}T${note.time}` : note.date, { zone: now.zone })
     return [
@@ -38,5 +38,5 @@ export function buildIcs(notes: EventNote[], now = DateTime.now(), forImport = t
       'END:VEVENT',
     ]
   })
-  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//helper//voice notes//EN', ...(forImport ? ['METHOD:PUBLISH'] : []), ...events, 'END:VCALENDAR', ''].map(fold).join('\r\n')
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//helper//voice notes//EN', ...events, 'END:VCALENDAR', ''].map(fold).join('\r\n')
 }

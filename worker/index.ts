@@ -47,7 +47,7 @@ async function api(request: Request, env: Env, path: string): Promise<Response> 
     const note = readNote(body?.note)
     const zone = body?.zone
     if (!note || typeof zone !== 'string' || !IANAZone.isValidZone(zone)) return json({ message: 'That note has a missing or wrong field.' }, 400)
-    await putEvent(account, env.CALENDAR_URL, note.id, buildIcs([note], DateTime.now().setZone(zone) as DateTime<true>, false))
+    await putEvent(account, env.CALENDAR_URL, note.id, buildIcs([note], DateTime.now().setZone(zone) as DateTime<true>))
     return json({ ok: true })
   }
   const id = path.match(/^\/api\/notes\/([^/]+)$/)?.[1]

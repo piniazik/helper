@@ -39,9 +39,11 @@ const labels: Record<SyncState, string> = { saving: 'Saving…', saved: 'Saved',
 .when { display: grid; gap: 1rem; margin-top: 1.1rem; }
 @media (min-width: 30rem) { .when { grid-template-columns: 1fr 1fr; } }
 .part { display: grid; gap: .35rem; min-width: 0; font-size: .85rem; color: #cfc8c3; }
-/* iPhones give date fields their own width unless their styling is off. */
-.input { appearance: none; display: block; width: 100%; max-width: 100%; min-width: 0; height: 2.9rem; padding: 0 .8rem; border: 0; border-radius: 1rem; background: var(--yellow); color: var(--ink); font-size: 1rem; }
-.input::-webkit-date-and-time-value { text-align: left; }
+/* iPhones size and align date fields their own way. Equal padding instead of a
+   fixed height keeps the text in the middle there too. */
+.input { appearance: none; display: block; width: 100%; max-width: 100%; min-width: 0; min-height: 3rem; margin: 0; padding: .75rem .8rem; line-height: 1.5rem; text-align: center; border: 0; border-radius: 1rem; background: var(--yellow); color: var(--ink); font-size: 1rem; }
+.input::-webkit-date-and-time-value { margin: 0; min-height: 1.5rem; line-height: 1.5rem; text-align: center; }
+.input::-webkit-datetime-edit { padding: 0; }
 .state { display: flex; align-items: center; gap: .5rem; margin: 1rem 0 0; font-size: .92rem; }
 .check { width: 1.1rem; fill: none; stroke: var(--yellow); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; animation: draw .45s .05s both var(--glide); }
 @keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }

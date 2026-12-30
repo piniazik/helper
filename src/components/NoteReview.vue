@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, shallowRef } from 'vue'
+import { computed } from 'vue'
 import type { SyncState } from '../composables/useCalendarSync'
 import type { Note } from '../lib/notes'
 import BarButton from './BarButton.vue'
@@ -7,7 +7,6 @@ import NoteCard from './NoteCard.vue'
 
 const props = defineProps<{ notes: Note[], connected: boolean, states: Readonly<Record<string, SyncState>>, error: string, retryLabel: string }>()
 const emit = defineEmits<{ change: [note: Note], remove: [id: string], add: [], restart: [], retry: [] }>()
-const opened = shallowRef(false)
 const complete = computed(() => props.notes.every(n => n.title.trim() && n.date))
 const saving = computed(() => props.notes.some(n => props.states[n.id] === 'saving'))
 const saved = computed(() => props.connected && props.notes.every(n => props.states[n.id] === 'saved'))
@@ -17,11 +16,6 @@ const title = computed(() => {
   if (saving.value) return 'Saving…'
   return props.notes.length > 1 ? `${props.notes.length} notes, right?` : 'Did I get it right?'
 })
-
-function add() {
-  opened.value = !props.connected
-  emit('add')
-}
 </script>
 
 <template>
@@ -32,13 +26,13 @@ function add() {
         <NoteCard :note="note" :state="states[note.id]" @change="emit('change', $event)" @remove="emit('remove', note.id)" />
       </li>
     </TransitionGroup>
-    <button v-if="retryLabel && !opened" class="retry" type="button" @click="emit('retry')">{{ retryLabel }}</button>
+    <button v-if="retryLabel" class="retry" type="button" @click="emit('retry')">{{ retryLabel }}</button>
     <div class="actions">
-      <p v-if="opened" class="after" role="status">Confirm it in Calendar to save it. Nothing opened? Tap the button again.</p>
+      <p v-if="!connected" class="after">Your calendar isn't connected in this browser yet, so nothing is saved.</p>
       <p v-if="error" class="after" role="alert">{{ error }}</p>
       <BarButton v-if="saved" @click="emit('restart')">New note</BarButton>
-      <BarButton v-else :disabled="!complete || saving" @click="add">{{ connected ? 'Save to calendar' : 'Add to calendar' }}</BarButton>
-      <button v-if="!saved" class="again" type="button" @click="emit('restart')">{{ opened ? 'New note' : 'Start over' }}</button>
+      <BarButton v-else :disabled="!complete || saving" @click="emit('add')">{{ connected ? 'Save to calendar' : 'Connect calendar' }}</BarButton>
+      <button v-if="!saved" class="again" type="button" @click="emit('restart')">Start over</button>
     </div>
   </section>
 </template>

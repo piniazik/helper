@@ -1,5 +1,9 @@
+<script setup lang="ts">
+withDefaults(defineProps<{ type?: 'button' | 'submit' }>(), { type: 'button' })
+</script>
+
 <template>
-  <button class="bar" type="button">
+  <button class="bar" :type="type">
     <span><slot /></span>
     <svg class="chevrons" viewBox="0 0 20 16" aria-hidden="true"><path d="m3 2 6 6-6 6M11 2l6 6-6 6" /></svg>
   </button>
