@@ -1,11 +1,11 @@
 /**
  * One-time setup: checks the Apple login, lets you pick a calendar, publishes to
  * Cloudflare and prints your private link. Passwords go only to iCloud and to
- * Cloudflare's encrypted secrets; nothing is written to disk.
+ * Cloudflare's encrypted secrets; only the public address is written to disk.
  */
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -35,6 +35,8 @@ function run(args, { input, env } = {}) {
   })
 }
 const wrangler = 'node_modules/wrangler/bin/wrangler.js'
+/** Only the public address, never the key. Not in git. */
+const URL_FILE = '.helper-url'
 
 async function main() {
   console.log('\nThis connects the page to your iPhone calendar.\n')
@@ -76,9 +78,14 @@ async function main() {
   if (!url) url = await ask('Paste the https://...workers.dev address shown above: ')
   url = new URL(/^https?:/.test(url) ? url : `https://${url}`).origin
 
+  writeFileSync(URL_FILE, url)
+  await checkAndShow(url, key)
+}
+
+async function checkAndShow(url, key) {
   process.stdout.write('\nChecking the connection')
   let status = 'no answer'
-  for (let i = 0; i < 12 && status !== 'ok'; i++) {
+  for (let i = 0; i < 30 && status !== 'ok'; i++) {
     await new Promise(r => setTimeout(r, 4000))
     process.stdout.write('.')
     try {
@@ -90,10 +97,21 @@ async function main() {
   console.log(status === 'ok' ? ' connected!\n' : ` not working yet: ${status}\n`)
   console.log('Your PRIVATE link. Open it once on each phone or computer you use:\n')
   console.log(`  ${url}/#key=${key}\n`)
-  console.log('Do not share it: anyone with it can add events to your calendar.\n')
+  console.log('Do not share or paste it anywhere: anyone with it can add events to your calendar.\n')
 }
 
-main().catch((e) => {
+/** Replaces a leaked key. The Apple login stays as it is. */
+async function newKey() {
+  if (!existsSync(URL_FILE)) throw new Error('Run connect.cmd first.')
+  const url = readFileSync(URL_FILE, 'utf8').trim()
+  const key = randomBytes(24).toString('base64url')
+  await run([wrangler, 'secret', 'bulk'], { input: JSON.stringify({ ACCESS_KEY: key }) })
+  console.log('\nThe old private link no longer works.')
+  await checkAndShow(url, key)
+}
+
+const task = process.argv.includes('--new-key') ? newKey : main
+task().catch((e) => {
   console.error(`\n${e.message}\n`)
   process.exitCode = 1
 })
