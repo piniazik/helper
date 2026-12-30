@@ -28,7 +28,7 @@ const MESSAGES: Record<string, string> = {
   'language-not-supported': 'This browser can\'t recognise that language.',
 }
 
-const DEAF = 'Safari stopped hearing you. This is an iOS 27 bug. Close Safari completely, open it again, and voice will work.'
+const DEAF = 'The browser stopped hearing you. This is an iOS 27 bug. Close the browser completely, open it again, and voice will work.'
 
 /**
  * iOS 27 bug (webkit.org/b/321436): after one dictation, later ones hear nothing

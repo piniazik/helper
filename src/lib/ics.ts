@@ -1,6 +1,7 @@
 import { DateTime } from 'luxon'
-import { isIos } from './device'
 import type { Note } from './notes'
+
+export type EventNote = Omit<Note, 'hint'>
 
 const escape = (s: string) => s.replace(/[\\;,]/g, '\\$&').replace(/\r?\n/g, '\\n')
 
@@ -23,7 +24,7 @@ function fold(line: string) {
 
 const utc = (d: DateTime) => d.toUTC().toFormat('yyyyMMdd\'T\'HHmmss\'Z\'')
 
-export function buildIcs(notes: Note[], now = DateTime.now()): string {
+export function buildIcs(notes: EventNote[], now = DateTime.now(), forImport = true): string {
   const events = notes.flatMap((note) => {
     const start = DateTime.fromISO(note.time ? `${note.date}T${note.time}` : note.date, { zone: now.zone })
     return [
@@ -37,17 +38,5 @@ export function buildIcs(notes: Note[], now = DateTime.now()): string {
       'END:VEVENT',
     ]
   })
-  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//helper//voice notes//EN', 'METHOD:PUBLISH', ...events, 'END:VCALENDAR', ''].map(fold).join('\r\n')
-}
-
-/** iPhone and iPad open the file in Calendar; computers download it. */
-export function openInCalendar(notes: Note[]) {
-  const url = URL.createObjectURL(new Blob([buildIcs(notes)], { type: 'text/calendar;charset=utf-8' }))
-  const link = document.createElement('a')
-  link.href = url
-  if (!isIos) link.download = 'note.ics'
-  document.body.append(link)
-  link.click()
-  link.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 60_000)
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//helper//voice notes//EN', ...(forImport ? ['METHOD:PUBLISH'] : []), ...events, 'END:VCALENDAR', ''].map(fold).join('\r\n')
 }

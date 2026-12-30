@@ -1,10 +1,13 @@
 <script setup lang="ts">
+import type { SyncState } from '../composables/useCalendarSync'
 import type { Note } from '../lib/notes'
 
-const props = defineProps<{ note: Note }>()
+const props = defineProps<{ note: Note, state?: SyncState }>()
 const emit = defineEmits<{ change: [note: Note], remove: [] }>()
 const set = (key: 'title' | 'date' | 'time', e: Event) =>
   emit('change', { ...props.note, [key]: (e.target as HTMLInputElement).value, hint: key === 'title' ? props.note.hint : '' })
+
+const labels: Record<SyncState, string> = { saving: 'Saving…', saved: 'Saved', failed: 'Not saved yet', changed: 'Changed, not saved yet' }
 </script>
 
 <template>
@@ -19,6 +22,9 @@ const set = (key: 'title' | 'date' | 'time', e: Event) =>
       <label class="part">Day<input class="input" type="date" :value="note.date" @input="set('date', $event)"></label>
       <label class="part">{{ note.time ? 'Time' : 'Time (all day)' }}<input class="input" type="time" :value="note.time" @input="set('time', $event)"></label>
     </div>
+    <p v-if="state" class="state">
+      <svg v-if="state === 'saved'" class="check" viewBox="0 0 20 16" aria-hidden="true"><path pathLength="1" d="m2 8 6 6L18 2" /></svg>{{ labels[state] }}
+    </p>
     <p v-if="note.hint" class="hint">{{ note.hint }}</p>
   </article>
 </template>
@@ -30,8 +36,14 @@ const set = (key: 'title' | 'date' | 'time', e: Event) =>
 .name::placeholder { color: #a39c97; }
 .remove { display: grid; place-items: center; flex: none; width: 2.75rem; height: 2.75rem; margin-right: -.6rem; background: none; }
 .cross { width: 1rem; stroke: #fff; stroke-width: 1.8; stroke-linecap: round; }
-.when { display: grid; grid-template-columns: 1fr 1fr; gap: .7rem; margin-top: 1rem; }
+.when { display: grid; gap: 1rem; margin-top: 1.1rem; }
+@media (min-width: 30rem) { .when { grid-template-columns: 1fr 1fr; } }
 .part { display: grid; gap: .35rem; min-width: 0; font-size: .85rem; color: #cfc8c3; }
-.input { width: 100%; min-width: 0; height: 2.9rem; padding: 0 .8rem; border: 0; border-radius: 1rem; background: var(--yellow); color: var(--ink); font-size: 1rem; }
+/* iPhones give date fields their own width unless their styling is off. */
+.input { appearance: none; display: block; width: 100%; max-width: 100%; min-width: 0; height: 2.9rem; padding: 0 .8rem; border: 0; border-radius: 1rem; background: var(--yellow); color: var(--ink); font-size: 1rem; }
+.input::-webkit-date-and-time-value { text-align: left; }
+.state { display: flex; align-items: center; gap: .5rem; margin: 1rem 0 0; font-size: .92rem; }
+.check { width: 1.1rem; fill: none; stroke: var(--yellow); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; animation: draw .45s .05s both var(--glide); }
+@keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 .hint { margin: .9rem 0 0; font-size: .92rem; line-height: 1.4; color: var(--yellow); }
 </style>

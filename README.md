@@ -1,6 +1,9 @@
 # helper
 
-Dictate a note, check it, add it to the iPhone calendar. A static Vue page: no server, no login, no AI model.
+Dictate a note and it lands in the iPhone calendar. Dates are found by plain rules, no AI model.
+
+- On GitHub Pages it hands iOS a calendar file to confirm
+- On Cloudflare (`connect.cmd`, one-time setup) it writes straight to iCloud. Open the private link it prints once per device
 
 - `npm install`, then `npm run dev` to run it locally
 - `npm test` checks the date rules (English and Russian)

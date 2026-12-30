@@ -1,39 +1,44 @@
 <script setup lang="ts">
 import { computed, shallowRef } from 'vue'
+import type { SyncState } from '../composables/useCalendarSync'
 import type { Note } from '../lib/notes'
 import BarButton from './BarButton.vue'
 import NoteCard from './NoteCard.vue'
 
-const notes = defineModel<Note[]>({ required: true })
-defineProps<{ retryLabel: string }>()
-const emit = defineEmits<{ add: [], restart: [], retry: [] }>()
+const props = defineProps<{ notes: Note[], connected: boolean, states: Readonly<Record<string, SyncState>>, error: string, retryLabel: string }>()
+const emit = defineEmits<{ change: [note: Note], remove: [id: string], add: [], restart: [], retry: [] }>()
 const opened = shallowRef(false)
-const ready = computed(() => notes.value.length > 0 && notes.value.every(n => n.title.trim() && n.date))
+const complete = computed(() => props.notes.every(n => n.title.trim() && n.date))
+const saving = computed(() => props.notes.some(n => props.states[n.id] === 'saving'))
+const saved = computed(() => props.connected && props.notes.every(n => props.states[n.id] === 'saved'))
 
-const replace = (note: Note) => { notes.value = notes.value.map(n => n.id === note.id ? note : n) }
-function remove(id: string) {
-  notes.value = notes.value.filter(n => n.id !== id)
-  if (!notes.value.length) emit('restart')
-}
+const title = computed(() => {
+  if (saved.value) return 'It\'s in your calendar'
+  if (saving.value) return 'Saving…'
+  return props.notes.length > 1 ? `${props.notes.length} notes, right?` : 'Did I get it right?'
+})
+
 function add() {
-  opened.value = true
+  opened.value = !props.connected
   emit('add')
 }
 </script>
 
 <template>
   <section class="review">
-    <h1 class="title">{{ notes.length > 1 ? `${notes.length} notes, right?` : 'Did I get it right?' }}</h1>
+    <h1 class="title" role="status">{{ title }}</h1>
     <TransitionGroup name="card" tag="ul" class="list" appear>
       <li v-for="note in notes" :key="note.id">
-        <NoteCard :note="note" @change="replace" @remove="remove(note.id)" />
+        <NoteCard :note="note" :state="states[note.id]" @change="emit('change', $event)" @remove="emit('remove', note.id)" />
       </li>
     </TransitionGroup>
     <button v-if="retryLabel && !opened" class="retry" type="button" @click="emit('retry')">{{ retryLabel }}</button>
     <div class="actions">
       <p v-if="opened" class="after" role="status">Confirm it in Calendar to save it. Nothing opened? Tap the button again.</p>
-      <BarButton :disabled="!ready" @click="add">Add to calendar</BarButton>
-      <button class="again" type="button" @click="emit('restart')">{{ opened ? 'New note' : 'Start over' }}</button>
+      <p v-if="error" class="after" role="alert">{{ error }}</p>
+      <BarButton v-if="saved" @click="emit('restart')">New note</BarButton>
+      <BarButton v-else :disabled="!complete || saving" @click="add">{{ connected ? 'Save to calendar' : 'Add to calendar' }}</BarButton>
+      <button v-if="!saved" class="again" type="button" @click="emit('restart')">{{ opened ? 'New note' : 'Start over' }}</button>
     </div>
   </section>
 </template>

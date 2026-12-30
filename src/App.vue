@@ -7,9 +7,10 @@ import NoteReview from './components/NoteReview.vue'
 import NoteTyping from './components/NoteTyping.vue'
 import VoiceButton from './components/VoiceButton.vue'
 import VoiceWave from './components/VoiceWave.vue'
+import { useCalendarSync } from './composables/useCalendarSync'
 import { useDictation } from './composables/useDictation'
 import { isIos } from './lib/device'
-import { openInCalendar } from './lib/ics'
+import { openInCalendar } from './lib/download'
 import { parseNotes, type Note } from './lib/notes'
 
 const LANG_KEY = 'helper-language'
@@ -28,9 +29,15 @@ const prompts = computed(() => lang.value === 'ru-RU'
   ? { idle: 'Нажмите и скажите: «Врач в пятницу в 3»', live: 'Слушаю по-русски. Скажите, что и когда.', wait: 'Секунду, включаю микрофон…' }
   : { idle: 'Tap and say "Dentist on Friday at 3"', live: 'Listening in English. Say what and when.', wait: 'One second, starting the microphone…' })
 
+const { connected, states, error: syncError, waiting, saveAll, remove, markChanged } = useCalendarSync()
+
 function review(text: string) {
   notes.value = parseNotes(text)
-  if (notes.value.length) screen.value = 'review'
+  if (notes.value.length) {
+    screen.value = 'review'
+    // Clear notes go straight to the calendar. Ones with a doubt wait for a tap.
+    if (connected) void saveAll(notes.value.filter(n => n.title && !n.hint))
+  }
   else error.value = 'No note found in that. Try "Dentist on Friday at 3".'
 }
 function toggle() {
@@ -45,10 +52,26 @@ function toggle() {
   }
 }
 /** Speech engines hear one language at a time, so a wrong pick needs a second take. */
-function retryInOtherLanguage() {
+async function retryInOtherLanguage() {
+  // Start listening first: iOS only allows it straight from the tap.
+  const wrong = notes.value.map(n => n.id)
   lang.value = lang.value === 'ru-RU' ? 'en-US' : 'ru-RU'
   screen.value = 'home'
-  start(lang.value)
+  void start(lang.value)
+  if (connected) await Promise.all(wrong.map(remove))
+}
+async function removeNote(id: string) {
+  if (connected && !await remove(id)) return
+  notes.value = notes.value.filter(n => n.id !== id)
+  if (!notes.value.length) screen.value = 'home'
+}
+function changeNote(note: Note) {
+  notes.value = notes.value.map(n => n.id === note.id ? note : n)
+  markChanged(note.id)
+}
+function add() {
+  if (connected) void saveAll(notes.value.filter(n => states.value[n.id] !== 'saved'))
+  else openInCalendar(notes.value)
 }
 function showTyping() {
   dictated.value = false
@@ -81,14 +104,15 @@ function openTyping() {
       <p class="status" :class="{ live: listening }" role="status">
         {{ listening ? transcript || (ready ? prompts.live : prompts.wait) : error || prompts.idle }}
       </p>
+      <p v-if="waiting && !listening" class="waiting">{{ waiting === 1 ? '1 note is' : `${waiting} notes are` }} waiting to be sent to your calendar.</p>
       <BarButton class="bar" :class="{ away: listening }" :inert="listening" @click="openTyping">Type it instead</BarButton>
     </template>
 
     <NoteTyping v-else-if="screen === 'typing'" :error="error" @submit="review" @cancel="error = ''; screen = 'home'" />
     <NoteReview
-      v-else v-model="notes"
+      v-else :notes="notes" :connected="connected" :states="states" :error="syncError"
       :retry-label="dictated ? (lang === 'ru-RU' ? 'Wrong language? Say it in English' : 'Не тот язык? Сказать по-русски') : ''"
-      @retry="retryInOtherLanguage" @add="openInCalendar(notes)" @restart="screen = 'home'" />
+      @retry="retryInOtherLanguage" @change="changeNote" @remove="removeNote" @add="add" @restart="screen = 'home'" />
   </main>
 </template>
 
@@ -104,6 +128,7 @@ function openTyping() {
 .mascot { position: absolute; left: 50%; top: 50%; width: 19rem; translate: -50% -92%; }
 .mic { position: relative; z-index: 3; }
 .status { position: relative; z-index: 3; min-height: 3.2em; margin: 0 0 1rem; text-align: center; text-wrap: balance; font-size: 1.05rem; line-height: 1.45; transition: color .3s .15s; overflow-wrap: anywhere; }
+.waiting { margin: 0 0 1rem; text-align: center; font-size: .92rem; }
 .live { color: var(--yellow); }
 .bar { transition: translate .45s var(--glide); }
 .away { translate: 0 200%; }
