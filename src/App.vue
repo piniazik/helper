@@ -25,8 +25,8 @@ const { supported, listening, ready, transcript, error, start, stop } = useDicta
 })
 
 const prompts = computed(() => lang.value === 'ru-RU'
-  ? { idle: 'Нажмите и скажите: «Врач в пятницу в 3»', live: 'Слушаю по-русски. Скажите, что и когда.', wait: 'Включаю микрофон…' }
-  : { idle: 'Tap and say "Dentist on Friday at 3"', live: 'Listening in English. Say what and when.', wait: 'Starting the microphone…' })
+  ? { idle: 'Нажмите и скажите: «Врач в пятницу в 3»', live: 'Слушаю по-русски. Скажите, что и когда.', wait: 'Секунду, включаю микрофон…' }
+  : { idle: 'Tap and say "Dentist on Friday at 3"', live: 'Listening in English. Say what and when.', wait: 'One second, starting the microphone…' })
 
 function review(text: string) {
   notes.value = parseNotes(text)
