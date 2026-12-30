@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { icloudUrl, listCalendars } from '../worker/caldav'
+import { cleanTranscript } from '../worker/transcribe'
 import worker, { type Env } from '../worker/index'
 
+const ai = vi.fn(async (_model: string, _input: Record<string, unknown>): Promise<unknown> => ({ text: 'Завтра в 10:00 врач.' }))
 const env: Env = {
+  AI: { run: ai },
   ASSETS: { fetch: async () => new Response('page') },
   ICLOUD_USERNAME: 'me@example.com', ICLOUD_APP_PASSWORD: 'aaaa-bbbb', ACCESS_KEY: 'secret-key',
   CALENDAR_URL: 'https://p1-caldav.icloud.com/1/calendars/home/',
@@ -54,6 +57,28 @@ describe('worker', () => {
     mockFetch(() => new Response(null, { status: 401 }))
     const res = await call('GET', '/api/status')
     expect([res.status, await res.text()]).toEqual([502, expect.stringContaining('app-specific password')])
+  })
+})
+
+describe('speech', () => {
+  const send = (size: number, key = 'secret-key', lang = 'ru') => worker.fetch(new Request(`https://x.dev/api/transcribe?lang=${lang}`, { method: 'POST', headers: { Authorization: `Bearer ${key}` }, body: new Uint8Array(size) }), env)
+  it('transcribes in the chosen language', async () => {
+    expect(await (await send(5000, 'secret-key', 'en')).json()).toEqual({ text: 'Завтра в 10:00 врач.' })
+    expect(ai.mock.lastCall![1]).toMatchObject({ language: 'en', task: 'transcribe' })
+  })
+  it('needs the key, so nobody else can use up the free minutes', async () => {
+    ai.mockClear()
+    expect((await send(5000, 'nope')).status).toBe(401)
+    expect(ai).not.toHaveBeenCalled()
+  })
+  it('refuses empty and huge recordings', async () => expect([(await send(10)).status, (await send(5_000_000)).status]).toEqual([400, 400]))
+  it('says when the free minutes are used up', async () => {
+    ai.mockRejectedValueOnce(new Error('3036: you have used up your daily free allocation of 10,000 neurons'))
+    expect((await send(5000)).status).toBe(429)
+  })
+  it('drops lines Whisper invents on silence', () => {
+    expect(cleanTranscript('Субтитры сделал DimaTorzok', 'ru')).toBe('')
+    expect(cleanTranscript('Завтра в 10 врач. Продолжение следует...', 'ru')).toBe('Завтра в 10 врач.')
   })
 })
 

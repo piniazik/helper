@@ -1,8 +1,10 @@
 import { DateTime, IANAZone } from 'luxon'
 import { buildIcs, type EventNote } from '../src/lib/ics'
+import { MAX_AUDIO, transcribe, type Ai } from './transcribe'
 import { CalDavError, checkCalendar, deleteEvent, putEvent } from './caldav'
 
 export interface Env {
+  AI: Ai
   ASSETS: { fetch(request: Request): Promise<Response> }
   ICLOUD_USERNAME: string
   ICLOUD_APP_PASSWORD: string
@@ -41,6 +43,19 @@ async function api(request: Request, env: Env, path: string): Promise<Response> 
   if (path === '/api/status' && request.method === 'GET') {
     await checkCalendar(account, env.CALENDAR_URL)
     return json({ ok: true })
+  }
+  if (path === '/api/transcribe' && request.method === 'POST') {
+    const audio = await request.arrayBuffer()
+    if (audio.byteLength < 1000 || audio.byteLength > MAX_AUDIO) return json({ message: 'That recording is empty or too long.' }, 400)
+    try {
+      return json({ text: await transcribe(env.AI, audio, new URL(request.url).searchParams.get('lang') ?? 'ru') })
+    }
+    catch (e) {
+      const reason = e instanceof Error ? e.message : String(e)
+      console.error('Transcription failed', reason.slice(0, 300))
+      const used = /neurons|3036|4006|limit/i.test(reason)
+      return json({ message: used ? 'Today\'s free speech recognition is used up. It resets at midnight UTC. You can type the note instead.' : 'The recording could not be recognised. Try again.' }, used ? 429 : 502)
+    }
   }
   if (path === '/api/notes' && request.method === 'PUT') {
     const body = await request.json().catch(() => undefined) as { zone?: unknown, note?: unknown } | undefined

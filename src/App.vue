@@ -9,9 +9,8 @@ import NoteTyping from './components/NoteTyping.vue'
 import VoiceButton from './components/VoiceButton.vue'
 import VoiceWave from './components/VoiceWave.vue'
 import { useCalendarSync } from './composables/useCalendarSync'
-import { useDictation } from './composables/useDictation'
-import { isIos } from './lib/device'
-import { parseNotes, type Note } from './lib/notes'
+import { useVoice } from './composables/useVoice'
+import { needsTime, parseNotes, parseTimeAnswer, type Note } from './lib/notes'
 
 const LANG_KEY = 'helper-language'
 const lang = shallowRef(localStorage.getItem(LANG_KEY) ?? 'ru-RU')
@@ -20,18 +19,24 @@ watch(lang, value => localStorage.setItem(LANG_KEY, value))
 const screen = shallowRef<'home' | 'typing' | 'review' | 'connect'>('home')
 const notes = ref<Note[]>([])
 const dictated = shallowRef(false)
-const { supported, listening, ready, transcript, error, start, stop } = useDictation(review, () => {
-  // The iPhone keyboard has its own microphone, which works in every app.
-  if (isIos) showTyping()
-})
+/** What the last recording added, in case it was in the wrong language. */
+const latest = shallowRef<string[]>([])
 
 const prompts = computed(() => lang.value === 'ru-RU'
-  ? { idle: 'Нажмите и скажите: «Врач в пятницу в 3»', live: 'Слушаю по-русски. Скажите, что и когда.', wait: 'Секунду, включаю микрофон…' }
-  : { idle: 'Tap and say "Dentist on Friday at 3"', live: 'Listening in English. Say what and when.', wait: 'One second, starting the microphone…' })
+  ? { idle: 'Нажмите и скажите: «Врач в пятницу в 3»', live: 'Слушаю по-русски. Скажите, что и когда.', think: 'Записываю…', wait: 'Секунду, включаю микрофон…' }
+  : { idle: 'Tap and say "Dentist on Friday at 3"', live: 'Listening in English. Say what and when.', think: 'Writing it down…', wait: 'One second, starting the microphone…' })
 
-const { connected, connecting, connect, states, error: syncError, waiting, saveAll, remove, markChanged } = useCalendarSync()
+const { connected, connecting, connect, states, error: syncError, waiting, saveAll, remove, markChanged, reuseIds, transcribe } = useCalendarSync()
+const { supported, listening, ready, thinking, level, transcript, error, start, stop } = useVoice({ connected, transcribe, onDone: review, onFail: showTyping })
 
-const saveClear = () => { if (connected.value) void saveAll(notes.value.filter(n => n.title && !n.hint && states.value[n.id] !== 'saved')) }
+const status = computed(() => {
+  if (thinking.value) return prompts.value.think
+  if (askedFor.value && ready.value) return lang.value === 'ru-RU' ? 'Во сколько?' : 'What time?'
+  if (listening.value) return transcript.value || (ready.value ? prompts.value.live : prompts.value.wait)
+  return error.value || prompts.value.idle
+})
+
+const saveClear = () => { if (connected.value) void saveAll(notes.value.filter(n => n.title && !n.hint && !needsTime(n) && states.value[n.id] !== 'saved')) }
 function openConnect() {
   syncError.value = ''
   screen.value = 'connect'
@@ -48,12 +53,33 @@ async function submitLink(link: string) {
 watch(connected, (now) => { if (now) saveClear() })
 function goHome() {
   notes.value = []
+  latest.value = []
+  error.value = ''
   screen.value = 'home'
 }
 
+/** The note whose time was asked for; the next recording answers that. */
+const askedFor = shallowRef('')
+
+/** New notes join the ones already on the screen. */
 function review(text: string) {
-  notes.value = parseNotes(text)
-  if (notes.value.length) {
+  const asked = notes.value.find(n => n.id === askedFor.value)
+  askedFor.value = ''
+  if (asked) {
+    const time = parseTimeAnswer(text)
+    screen.value = 'review'
+    if (!time) {
+      error.value = lang.value === 'ru-RU' ? `Не понял время: «${text}». Скажите, например, «в три часа дня».` : `No time in "${text}". Say something like "at 3 pm".`
+      return
+    }
+    changeNote({ ...asked, time, hint: '' })
+    saveClear()
+    return
+  }
+  const found = reuseIds(parseNotes(text))
+  latest.value = found.map(n => n.id)
+  if (found.length) {
+    notes.value = [...notes.value.filter(n => !latest.value.includes(n.id)), ...found]
     screen.value = 'review'
     // Clear notes go straight to the calendar. Ones with a doubt wait for a tap.
     saveClear()
@@ -61,6 +87,7 @@ function review(text: string) {
   else error.value = 'No note found in that. Try "Dentist on Friday at 3".'
 }
 function toggle() {
+  if (thinking.value) return
   if (listening.value) stop()
   else if (!supported) {
     error.value = 'Voice doesn\'t work in this browser. Open the page in Safari.'
@@ -74,10 +101,11 @@ function toggle() {
 /** Speech engines hear one language at a time, so a wrong pick needs a second take. */
 async function retryInOtherLanguage() {
   // Start listening first: iOS only allows it straight from the tap.
-  const wrong = notes.value.map(n => n.id)
+  const wrong = latest.value
   lang.value = lang.value === 'ru-RU' ? 'en-US' : 'ru-RU'
-  goHome()
-  void start(lang.value)
+  start(lang.value)
+  screen.value = 'home'
+  notes.value = notes.value.filter(n => !wrong.includes(n.id))
   if (connected.value) await Promise.all(wrong.map(remove))
 }
 async function removeNote(id: string) {
@@ -86,14 +114,23 @@ async function removeNote(id: string) {
   if (!notes.value.length) screen.value = 'home'
 }
 function changeNote(note: Note) {
+  error.value = ''
   notes.value = notes.value.map(n => n.id === note.id ? note : n)
   markChanged(note.id)
+}
+function sayMore(timeFor = '') {
+  dictated.value = true
+  askedFor.value = timeFor
+  error.value = ''
+  start(lang.value)
+  screen.value = 'home'
 }
 function add() {
   if (connected.value) void saveAll(notes.value.filter(n => states.value[n.id] !== 'saved'))
   else openConnect()
 }
 function showTyping() {
+  askedFor.value = ''
   dictated.value = false
   screen.value = 'typing'
 }
@@ -118,24 +155,25 @@ function openTyping() {
       </header>
 
       <section class="stage">
-        <VoiceWave :active="listening" :pulse="transcript" />
+        <VoiceWave :active="listening" :pulse="transcript" :level="level" />
         <MascotScene class="mascot" :listening="listening" />
-        <VoiceButton class="mic" :listening="listening" @press="toggle" />
+        <VoiceButton class="mic" :listening="listening" :busy="thinking" @press="toggle" />
       </section>
 
       <p class="status" :class="{ live: listening }" role="status">
-        {{ listening ? transcript || (ready ? prompts.live : prompts.wait) : error || prompts.idle }}
+        {{ status }}
       </p>
+      <button v-if="notes.length && !listening" class="back" type="button" @click="error = ''; screen = 'review'">Back to {{ notes.length === 1 ? 'your note' : `your ${notes.length} notes` }}</button>
       <p v-if="waiting && !listening" class="waiting">{{ waiting === 1 ? '1 note is' : `${waiting} notes are` }} waiting to be sent to your calendar.</p>
       <BarButton class="bar" :class="{ away: listening }" :inert="listening" @click="openTyping">Type it instead</BarButton>
     </template>
 
     <ConnectCalendar v-else-if="screen === 'connect'" :error="syncError" :busy="connecting" @connect="submitLink" @cancel="closeConnect" />
-    <NoteTyping v-else-if="screen === 'typing'" :error="error" @submit="review" @cancel="error = ''; screen = 'home'" />
+    <NoteTyping v-else-if="screen === 'typing'" :error="error" @submit="review" @cancel="error = ''; closeConnect()" />
     <NoteReview
-      v-else :notes="notes" :connected="connected" :states="states" :error="syncError"
-      :retry-label="dictated ? (lang === 'ru-RU' ? 'Wrong language? Say it in English' : 'Не тот язык? Сказать по-русски') : ''"
-      @retry="retryInOtherLanguage" @change="changeNote" @remove="removeNote" @add="add" @restart="goHome" />
+      v-else :notes="notes" :connected="connected" :states="states" :error="error || syncError" :russian="lang === 'ru-RU'"
+      :retry-label="dictated && latest.length ? (lang === 'ru-RU' ? 'Wrong language? Say it in English' : 'Не тот язык? Сказать по-русски') : ''"
+      @retry="retryInOtherLanguage" @change="changeNote" @remove="removeNote" @add="add" @restart="goHome" @more="sayMore()" @ask-time="sayMore" />
   </main>
 </template>
 
@@ -154,6 +192,7 @@ function openTyping() {
 .link { display: flex; align-items: center; gap: .5rem; margin: 0; padding: 0; min-height: 1.6rem; background: none; font-size: .95rem; text-align: left; white-space: pre-wrap; }
 .link::before { content: ''; flex: none; width: .65rem; height: .65rem; border: 2px solid var(--ink); border-radius: 50%; }
 .on::before { background: var(--ink); }
+.back { min-height: 2.75rem; margin: 0 0 .5rem; background: none; text-decoration: underline; text-underline-offset: .25em; }
 .waiting { margin: 0 0 1rem; text-align: center; font-size: .92rem; }
 .live { color: var(--yellow); }
 .bar { transition: translate .45s var(--glide); }

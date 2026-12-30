@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import type { SyncState } from '../composables/useCalendarSync'
-import type { Note } from '../lib/notes'
+import { needsTime, type Note } from '../lib/notes'
 
-const props = defineProps<{ note: Note, state?: SyncState }>()
-const emit = defineEmits<{ change: [note: Note], remove: [] }>()
+const props = defineProps<{ note: Note, state?: SyncState, russian: boolean }>()
+const emit = defineEmits<{ change: [note: Note], remove: [], askTime: [] }>()
 const set = (key: 'title' | 'date' | 'time', e: Event) =>
-  emit('change', { ...props.note, [key]: (e.target as HTMLInputElement).value, hint: key === 'title' ? props.note.hint : '' })
+  emit('change', { ...props.note, [key]: (e.target as HTMLInputElement).value, ...(key === 'time' ? { allDay: false } : {}), hint: key === 'title' ? props.note.hint : '' })
 
 const labels: Record<SyncState, string> = { saving: 'Saving…', saved: 'Saved', failed: 'Not saved yet', changed: 'Changed, not saved yet' }
 </script>
@@ -20,12 +20,18 @@ const labels: Record<SyncState, string> = { saving: 'Saving…', saved: 'Saved',
     </div>
     <div class="when">
       <label class="part">Day<input class="input" type="date" :value="note.date" @input="set('date', $event)"></label>
-      <label class="part">{{ note.time ? 'Time' : 'Time (all day)' }}<input class="input" type="time" :value="note.time" @input="set('time', $event)"></label>
+      <div v-if="note.allDay" class="part">Time<button class="input" type="button" @click="emit('change', { ...note, allDay: false })">All day</button></div>
+      <label v-else class="part">Time<input class="input" :class="{ missing: needsTime(note) }" type="time" :value="note.time" @change="set('time', $event)"></label>
+    </div>
+    <div v-if="needsTime(note)" class="ask">
+      <p class="question">{{ russian ? 'Время не услышал. Во сколько?' : 'No time heard. What time?' }}</p>
+      <button class="say" type="button" @click="emit('askTime')">{{ russian ? 'Сказать время' : 'Say the time' }}</button>
+      <button class="whole" type="button" @click="emit('change', { ...note, allDay: true, hint: '' })">{{ russian ? 'Весь день' : 'All day' }}</button>
     </div>
     <p v-if="state" class="state">
-      <svg v-if="state === 'saved'" class="check" viewBox="0 0 20 16" aria-hidden="true"><path pathLength="1" d="m2 8 6 6L18 2" /></svg>{{ labels[state] }}
+      <svg v-if="state === 'saved'" class="check" viewBox="0 0 20 16" aria-hidden="true"><path pathLength="1" d="m2 8 6 6L18 2" /></svg>{{ state === 'saved' && note.time ? 'Saved, with alerts 1 day and 1 hour before' : labels[state] }}
     </p>
-    <p v-if="note.hint" class="hint">{{ note.hint }}</p>
+    <p v-if="note.hint && !needsTime(note)" class="hint">{{ note.hint }}</p>
   </article>
 </template>
 
@@ -45,7 +51,13 @@ const labels: Record<SyncState, string> = { saving: 'Saving…', saved: 'Saved',
 .input::-webkit-date-and-time-value { margin: 0; min-height: 1.5rem; line-height: 1.5rem; text-align: center; }
 .input::-webkit-datetime-edit { padding: 0; }
 .state { display: flex; align-items: center; gap: .5rem; margin: 1rem 0 0; font-size: .92rem; }
-.check { width: 1.1rem; fill: none; stroke: var(--yellow); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; animation: draw .45s .05s both var(--glide); }
+.check { flex: none; width: 1.1rem; fill: none; stroke: var(--yellow); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; animation: draw .45s .05s both var(--glide); }
 @keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+.missing { outline: 3px solid var(--mic); outline-offset: 2px; }
+.ask { display: grid; grid-template-columns: 1fr auto; gap: .6rem; margin-top: 1.1rem; }
+.question { grid-column: 1 / -1; margin: 0; color: var(--yellow); }
+.say, .whole { min-height: 2.9rem; padding: 0 1.1rem; border-radius: 2rem; }
+.say { background: var(--mic); color: var(--ink); font-weight: 600; }
+.whole { background: none; border: 1.5px solid #fff; color: #fff; }
 .hint { margin: .9rem 0 0; font-size: .92rem; line-height: 1.4; color: var(--yellow); }
 </style>

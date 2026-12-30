@@ -4,9 +4,10 @@ import { onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue'
 /**
  * Black floods out from the button and a yellow wave runs across it.
  * The wave jumps when words are recognised: iPhones don't let a page
- * measure the microphone while they are dictating.
+ * measure the microphone while they are dictating. When the page records by
+ * itself, the wave follows the real loudness.
  */
-const props = defineProps<{ active: boolean, pulse: string }>()
+const props = defineProps<{ active: boolean, pulse: string, level?: number }>()
 const canvas = useTemplateRef<HTMLCanvasElement>('canvas')
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
 let frame = 0
@@ -27,7 +28,7 @@ function draw(ms: number) {
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
   ctx.clearRect(0, 0, width, height)
   ctx.fillStyle = '#FDE249'
-  target = Math.max(.28, target * .985)
+  target = Math.max(.22, props.level ?? 0, target * .985)
   energy += (target - energy) * .1
   const t = calm ? 0 : ms / 1000
   const step = 11

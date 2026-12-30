@@ -5,6 +5,11 @@ export type SyncState = 'saving' | 'saved' | 'failed' | 'changed'
 
 const KEY = 'helper-key'
 const OUTBOX = 'helper-outbox'
+const RECENT = 'helper-recent'
+const DAY_MS = 24 * 60 * 60_000
+
+interface Recent { id: string, content: string, at: number }
+const contentOf = (n: Note) => `${n.title.trim().toLowerCase()}|${n.date}|${n.time}`
 
 /** The private link carries the key after "#", which browsers never send to a server. */
 function takeKeyFromAddress() {
@@ -15,15 +20,17 @@ function takeKeyFromAddress() {
 
 class NotConnected extends Error {}
 
-function readOutbox(): Note[] {
+function readList<T>(name: string): T[] {
   try {
-    const list: unknown = JSON.parse(localStorage.getItem(OUTBOX) ?? '[]')
+    const list: unknown = JSON.parse(localStorage.getItem(name) ?? '[]')
     return Array.isArray(list) ? list : []
   }
   catch {
     return []
   }
 }
+
+const readOutbox = () => readList<Note>(OUTBOX)
 
 /** Saves notes to iCloud. Unsent ones wait on the device and go out when the page opens or is online again. */
 export function useCalendarSync() {
@@ -41,14 +48,14 @@ export function useCalendarSync() {
     waiting.value = list.length
   }
 
-  async function call(method: string, path: string, body?: unknown) {
+  async function call(method: string, path: string, body?: unknown): Promise<unknown> {
     let res: Response
     try {
       res = await fetch(`./api/${path}`, {
         method,
-        headers: { 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/json' },
-        body: body === undefined ? undefined : JSON.stringify(body),
-        signal: AbortSignal.timeout(20_000),
+        headers: { 'Authorization': `Bearer ${key}`, 'Content-Type': body instanceof Blob ? body.type : 'application/json' },
+        body: body === undefined || body instanceof Blob ? body : JSON.stringify(body),
+        signal: AbortSignal.timeout(body instanceof Blob ? 45_000 : 20_000),
       })
     }
     catch {
@@ -56,7 +63,7 @@ export function useCalendarSync() {
     }
     // Without the calendar service (the GitHub copy) the reply is a web page, not JSON.
     const isApi = res.headers.get('Content-Type')?.includes('application/json')
-    if (res.ok && isApi) return
+    if (res.ok && isApi) return res.json()
     if (!isApi) throw new NotConnected('This copy of the page can\'t save to a calendar. Paste your full private link.')
     if (res.status === 401) {
       connected.value = false
@@ -66,12 +73,40 @@ export function useCalendarSync() {
     throw new Error(reply?.message ?? 'The calendar could not be reached.')
   }
 
+  function writeRecent(id: string, content?: string) {
+    const list = readList<Recent>(RECENT).filter(r => r.id !== id && Date.now() - r.at < DAY_MS)
+    localStorage.setItem(RECENT, JSON.stringify(content ? [...list, { id, content, at: Date.now() }] : list))
+  }
+
+  /** The same task said again today keeps its id, so it updates the event instead of doubling it. */
+  function reuseIds(notes: Note[]) {
+    const recent = readList<Recent>(RECENT).filter(r => Date.now() - r.at < DAY_MS)
+    return notes.map(n => ({ ...n, id: recent.find(r => r.content === contentOf(n))?.id ?? n.id }))
+  }
+
+  async function transcribe(wav: Blob, lang: string) {
+    const send = () => call('POST', `transcribe?lang=${lang}`, wav) as Promise<{ text: string }>
+    try {
+      return (await send()).text
+    }
+    catch (e) {
+      if (e instanceof NotConnected || /used up/.test((e as Error).message)) throw e
+      try {
+        return (await send()).text
+      }
+      catch (again) {
+        throw new Error((again as Error).message.replace(/ The note is kept.*/, ' Speech needs the internet. You can type the note instead.'))
+      }
+    }
+  }
+
   async function save(note: Note) {
     const snapshot = JSON.stringify(note)
     states.value[note.id] = 'saving'
     writeOutbox(list => [...list.filter(n => n.id !== note.id), note])
     try {
       await call('PUT', 'notes', { zone: Intl.DateTimeFormat().resolvedOptions().timeZone, note })
+      writeRecent(note.id, contentOf(note))
       // Edited while it was being sent? Then the newer version still has to go.
       writeOutbox(list => list.filter(n => n.id !== note.id || JSON.stringify(n) !== snapshot))
       if (states.value[note.id] === 'saving') states.value[note.id] = 'saved'
@@ -103,6 +138,7 @@ export function useCalendarSync() {
       }
     }
     writeOutbox(list => list.filter(n => n.id !== id))
+    writeRecent(id)
     delete states.value[id]
     return true
   }
@@ -163,5 +199,5 @@ export function useCalendarSync() {
     removeEventListener('hashchange', onHashChange)
   })
 
-  return { connected: readonly(connected), connecting: readonly(connecting), connect, states: readonly(states), error, waiting: readonly(waiting), saveAll, remove, markChanged }
+  return { connected: readonly(connected), connecting: readonly(connecting), connect, states: readonly(states), error, waiting: readonly(waiting), saveAll, remove, markChanged, reuseIds, transcribe }
 }

@@ -34,7 +34,7 @@ const CLOCK = `(\\d{1,2})(?:[:.](\\d{2}))?(?:\\s*(?:o'clock|час(?:а|ов)?))
 const HOURS = '(?:\\s*(?:o\'clock|час(?:а|ов)?))?'
 
 /** Same letters and case, simpler punctuation. */
-const tidy = (text: string) => text.normalize('NFKC')
+export const tidy = (text: string) => text.normalize('NFKC')
   .replace(/([ap])\.\s?m\b\.?/gi, '$1m')
   .replace(/[’`]/g, '\'')
 
@@ -149,24 +149,53 @@ export function parseDuration(text: string): number | undefined {
 
 const month = MONTHS.join('|')
 const weekday = WEEKDAYS.join('|')
-const SPOKEN = [
-  'for half an hour|на полчаса|in half an hour|через полчаса',
-  DURATION,
-  `(?:in|через)\\s+(?:(?:${NUM})\\s+)?(?:hours?|minutes?|mins?|days?|weeks?|час(?:а|ов)?|минут[уы]?|день|дн(?:я|ей)|недел[юиь])`,
-  `(?:on\\s+)?(?:the\\s+)?\\d{1,2}(?:st|nd|rd|th|-?го)?\\s+(?:of\\s+)?(?:${month})(?:\\s+\\d{4})?`,
-  `(?:on\\s+)?(?:${month})\\s+(?:the\\s+)?\\d{1,2}(?:st|nd|rd|th)?(?:,?\\s+\\d{4})?`,
-  '(?:on\\s+)?\\d{4}-\\d{2}-\\d{2}',
-  '(?:the\\s+)?day after tomorrow|послезавтра|tomorrow(?:\\s+(?:morning|afternoon|evening|night))?|завтра|today|tonight|сегодня',
-  `(?:(?:on|в|во)\\s+)?(?:(?:next|this|следующ\\p{L}*|эт[уо]т?)\\s+)?(?:${weekday})(?:\\s+(?:morning|afternoon|evening|night))?`,
-  `(?:(?:from|с|at|в)\\s+)?${CLOCK}\\s*(?:to|until|till|-|–|до)\\s*${CLOCK}`,
-  `(?:(?:at|в|к)\\s+)?\\d{1,2}(?:[:.]\\d{2})?${HOURS}\\s*(?:${AM}|${PM})`,
-  '(?:(?:at|в|к)\\s+)?\\d{1,2}:\\d{2}',
-  `(?:at|в|к)\\s+\\d{1,2}${HOURS}`,
-  `\\d{1,2}\\s*(?:o'clock|час(?:а|ов))`,
-  `at\\s+(?:${Object.keys(NUMBERS).filter(k => /^[a-z]{2,}$/.test(k) && k !== 'an').join('|')})(?:\\s+o'clock)?`,
-  '(?:at\\s+)?(?:noon|midday|midnight)|в\\s+(?:полдень|полночь)',
-  '(?:in the|this)\\s+(?:morning|afternoon|evening)|утром|дн[её]м|вечером',
-].map(body => new RegExp(`${L}(?:${body})${R}`, 'giu'))
+type Kind = 'date' | 'time' | 'part' | 'both' | 'length'
+/** Every way of saying when, longest first, with what each one tells. */
+const SPOKEN: [Kind, RegExp][] = ([
+  ['length', 'for half an hour|на полчаса'],
+  ['both', 'in half an hour|через полчаса'],
+  ['length', DURATION],
+  ['both', `(?:in|через)\\s+(?:(?:${NUM})\\s+)?(?:hours?|minutes?|mins?|час(?:а|ов)?|минут[уы]?)`],
+  ['date', `(?:in|через)\\s+(?:(?:${NUM})\\s+)?(?:days?|weeks?|день|дн(?:я|ей)|недел[юиь])`],
+  ['date', `(?:on\\s+)?(?:the\\s+)?\\d{1,2}(?:st|nd|rd|th|-?го)?\\s+(?:of\\s+)?(?:${month})(?:\\s+\\d{4})?`],
+  ['date', `(?:on\\s+)?(?:${month})\\s+(?:the\\s+)?\\d{1,2}(?:st|nd|rd|th)?(?:,?\\s+\\d{4})?`],
+  ['date', '(?:on\\s+)?\\d{4}-\\d{2}-\\d{2}'],
+  ['date', '(?:the\\s+)?day after tomorrow|послезавтра|tomorrow(?:\\s+(?:morning|afternoon|evening|night))?|завтра|today|tonight|сегодня'],
+  ['date', `(?:(?:on|в|во)\\s+)?(?:(?:next|this|следующ\\p{L}*|эт[уо]т?)\\s+)?(?:${weekday})(?:\\s+(?:morning|afternoon|evening|night))?`],
+  ['time', `(?:(?:from|с|at|в)\\s+)?${CLOCK}\\s*(?:to|until|till|-|–|до)\\s*${CLOCK}`],
+  ['time', `(?:(?:at|в|к)\\s+)?\\d{1,2}(?:[:.]\\d{2})?${HOURS}\\s*(?:${AM}|${PM})`],
+  ['time', '(?:(?:at|в|к)\\s+)?\\d{1,2}:\\d{2}'],
+  ['time', `(?:at|в|к)\\s+\\d{1,2}${HOURS}`],
+  ['time', `\\d{1,2}\\s*(?:o'clock|час(?:а|ов))`],
+  ['time', `at\\s+(?:${Object.keys(NUMBERS).filter(k => /^[a-z]{2,}$/.test(k) && k !== 'an').join('|')})(?:\\s+o'clock)?`],
+  ['time', '(?:at\\s+)?(?:noon|midday|midnight)|в\\s+(?:полдень|полночь)'],
+  ['part', '(?:in the|this)\\s+(?:morning|afternoon|evening)|утром|дн[её]м|вечером|в обед'],
+] as [Kind, string][]).map(([kind, body]) => [kind, new RegExp(`${L}(?:${body})${R}`, 'giu')])
+
+export interface Span { kind: Exclude<Kind, 'length'>, start: number, end: number }
+
+/** Where in the text the dates and times are, in order. */
+export function findSpans(text: string): Span[] {
+  let rest = text
+  const spans: Span[] = []
+  for (const [kind, pattern] of SPOKEN) {
+    rest = rest.replace(pattern, (match: string, ...args: unknown[]) => {
+      const start = args.find(a => typeof a === 'number') as number
+      if (kind !== 'length') spans.push({ kind, start, end: start + match.length })
+      return '\u0001'.repeat(match.length)
+    })
+  }
+  return spans.sort((a, b) => a.start - b.start)
+}
+
+/** A rough hour for "вечером" and the like; the note then asks to be checked. */
+export function parsePart(input: string): When['time'] {
+  const text = normalise(input)
+  if (rx('утром|morning').test(text)) return { hour: 9, minute: 0 }
+  if (rx('в обед|at lunch').test(text)) return { hour: 13, minute: 0 }
+  if (rx('днем|afternoon').test(text)) return { hour: 14, minute: 0 }
+  if (rx('вечером|evening|tonight').test(text)) return { hour: 19, minute: 0 }
+}
 
 /** The note without the words that say when. */
-export const removeWhen = (text: string) => SPOKEN.reduce((t, pattern) => t.replace(pattern, ' '), tidy(text))
+export const removeWhen = (text: string) => SPOKEN.reduce((t, [, pattern]) => t.replace(pattern, ' '), tidy(text))

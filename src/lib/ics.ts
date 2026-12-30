@@ -22,6 +22,12 @@ function fold(line: string) {
   return out
 }
 
+/**
+ * One day and one hour before. All-day notes start at midnight, so theirs come
+ * at 9:00 the day before and 9:00 that morning instead of in the night.
+ */
+const alert = (trigger: string) => ['BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Reminder', `TRIGGER:${trigger}`, 'END:VALARM']
+
 const utc = (d: DateTime) => d.toUTC().toFormat('yyyyMMdd\'T\'HHmmss\'Z\'')
 
 export function buildIcs(notes: EventNote[], now = DateTime.now()): string {
@@ -35,6 +41,7 @@ export function buildIcs(notes: EventNote[], now = DateTime.now()): string {
         ? [`DTSTART:${utc(start)}`, `DTEND:${utc(start.plus({ minutes: note.minutes }))}`]
         : [`DTSTART;VALUE=DATE:${start.toFormat('yyyyMMdd')}`, `DTEND;VALUE=DATE:${start.plus({ days: 1 }).toFormat('yyyyMMdd')}`]),
       `SUMMARY:${escape(note.title.trim())}`,
+      ...(note.time ? ['-P1D', '-PT1H'] : ['-PT15H', 'PT9H']).flatMap(alert),
       'END:VEVENT',
     ]
   })
