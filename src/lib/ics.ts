@@ -1,4 +1,5 @@
 import { DateTime } from 'luxon'
+import { isIos } from './device'
 import type { Note } from './notes'
 
 const escape = (s: string) => s.replace(/[\\;,]/g, '\\$&').replace(/\r?\n/g, '\\n')
@@ -44,8 +45,7 @@ export function openInCalendar(notes: Note[]) {
   const url = URL.createObjectURL(new Blob([buildIcs(notes)], { type: 'text/calendar;charset=utf-8' }))
   const link = document.createElement('a')
   link.href = url
-  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.userAgent.includes('Mac') && navigator.maxTouchPoints > 1)
-  if (!ios) link.download = 'note.ics'
+  if (!isIos) link.download = 'note.ics'
   document.body.append(link)
   link.click()
   link.remove()

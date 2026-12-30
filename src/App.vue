@@ -8,6 +8,7 @@ import NoteTyping from './components/NoteTyping.vue'
 import VoiceButton from './components/VoiceButton.vue'
 import VoiceWave from './components/VoiceWave.vue'
 import { useDictation } from './composables/useDictation'
+import { isIos } from './lib/device'
 import { openInCalendar } from './lib/ics'
 import { parseNotes, type Note } from './lib/notes'
 
@@ -18,12 +19,14 @@ watch(lang, value => localStorage.setItem(LANG_KEY, value))
 const screen = shallowRef<'home' | 'typing' | 'review'>('home')
 const notes = ref<Note[]>([])
 const dictated = shallowRef(false)
-const { supported, listening, transcript, error, start, stop } = useDictation(review)
+const { supported, listening, ready, transcript, error, start, stop } = useDictation(review, () => {
+  // The iPhone keyboard has its own microphone, which works in every app.
+  if (isIos) showTyping()
+})
 
 const prompts = computed(() => lang.value === 'ru-RU'
-  ? { idle: 'Нажмите и скажите: «Врач в пятницу в 3»', live: 'Слушаю по-русски. Скажите, что и когда.' }
-  : { idle: 'Tap and say "Dentist on Friday at 3"', live: 'Listening in English. Say what and when.' })
-const message = computed(() => error.value || (supported ? '' : 'This browser can\'t take dictation. Open the page in Safari, or type your note.'))
+  ? { idle: 'Нажмите и скажите: «Врач в пятницу в 3»', live: 'Слушаю по-русски. Скажите, что и когда.', wait: 'Включаю микрофон…' }
+  : { idle: 'Tap and say "Dentist on Friday at 3"', live: 'Listening in English. Say what and when.', wait: 'Starting the microphone…' })
 
 function review(text: string) {
   notes.value = parseNotes(text)
@@ -32,6 +35,10 @@ function review(text: string) {
 }
 function toggle() {
   if (listening.value) stop()
+  else if (!supported) {
+    error.value = 'Voice doesn\'t work in this browser. Open the page in Safari.'
+    showTyping()
+  }
   else {
     dictated.value = true
     start(lang.value)
@@ -43,10 +50,13 @@ function retryInOtherLanguage() {
   screen.value = 'home'
   start(lang.value)
 }
-function openTyping() {
+function showTyping() {
   dictated.value = false
-  error.value = ''
   screen.value = 'typing'
+}
+function openTyping() {
+  error.value = ''
+  showTyping()
 }
 </script>
 
@@ -65,16 +75,16 @@ function openTyping() {
       <section class="stage">
         <VoiceWave :active="listening" :pulse="transcript" />
         <MascotScene class="mascot" :listening="listening" />
-        <VoiceButton class="mic" :listening="listening" :disabled="!supported" @press="toggle" />
+        <VoiceButton class="mic" :listening="listening" @press="toggle" />
       </section>
 
       <p class="status" :class="{ live: listening }" role="status">
-        {{ listening ? transcript || prompts.live : message || prompts.idle }}
+        {{ listening ? transcript || (ready ? prompts.live : prompts.wait) : error || prompts.idle }}
       </p>
       <BarButton class="bar" :class="{ away: listening }" :inert="listening" @click="openTyping">Type it instead</BarButton>
     </template>
 
-    <NoteTyping v-else-if="screen === 'typing'" :error="error" @submit="review" @cancel="screen = 'home'" />
+    <NoteTyping v-else-if="screen === 'typing'" :error="error" @submit="review" @cancel="error = ''; screen = 'home'" />
     <NoteReview
       v-else v-model="notes"
       :retry-label="dictated ? (lang === 'ru-RU' ? 'Wrong language? Say it in English' : 'Не тот язык? Сказать по-русски') : ''"
